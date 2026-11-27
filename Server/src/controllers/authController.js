@@ -1,7 +1,11 @@
 /** @type {import('express').RequestHandler} */
 // register
 
-import { loginUser, registerUser } from "../services/authService.js";
+import {
+  getUserById,
+  loginUser,
+  registerUser,
+} from "../services/authService.js";
 
 export const register = async (req, res) => {
   try {
@@ -63,6 +67,32 @@ export const login = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Terjadi kesalahan pada server",
+    });
+  }
+};
+
+export const getMe = async (req, res) => {
+  try {
+    const user = await getUserById(req.user.id_user);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "Pengguna tidak ditemukan",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Data pengguna berhasil diambil",
+      data: user,
+    });
+  } catch (error) {
+    console.error(error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan pada server.",
     });
   }
 };

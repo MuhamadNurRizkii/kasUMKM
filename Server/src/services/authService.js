@@ -75,3 +75,16 @@ export const loginUser = async ({ username, password }) => {
     token,
   };
 };
+
+// me
+export const getUserById = async (id_user) => {
+  const [rows] = await db.execute(
+    `
+    SELECT id_user, nama, username, created_at FROM users
+    WHERE id_user = ?
+    `,
+    [id_user],
+  );
+
+  return rows[0];
+};
