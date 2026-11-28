@@ -4,6 +4,8 @@ import morgan from "morgan";
 import auth from "./routes/authRoutes.js";
 import { category } from "./routes/categoryRoutes.js";
 import transaction from "./routes/transactionRoutes.js";
+import dashboard from "./routes/dashboardRoutes.js";
+import projection from "./routes/projectionRoutes.js";
 
 const app = express();
 
@@ -23,5 +25,7 @@ app.get("/", (req, res) => {
 app.use("/api", auth);
 app.use("/api/kategori", category);
 app.use("/api/transaksi", transaction);
+app.use("/api/dashboard", dashboard);
+app.use("/api/proyeksi", projection);
 
 export default app;
