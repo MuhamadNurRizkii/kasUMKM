@@ -6,6 +6,7 @@ import { category } from "./routes/categoryRoutes.js";
 import transaction from "./routes/transactionRoutes.js";
 import dashboard from "./routes/dashboardRoutes.js";
 import projection from "./routes/projectionRoutes.js";
+import report from "./routes/reportRoutes.js";
 
 const app = express();
 
@@ -27,5 +28,6 @@ app.use("/api/kategori", category);
 app.use("/api/transaksi", transaction);
 app.use("/api/dashboard", dashboard);
 app.use("/api/proyeksi", projection);
+app.use("/api/laporan", report);
 
 export default app;

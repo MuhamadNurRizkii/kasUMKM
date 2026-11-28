@@ -9,14 +9,17 @@ import Reports from "../features/reports/pages/Reports";
 import CashflowProjection from "../features/cashflows/pages/CashflowProjection";
 import MainLayout from "../components/layout/MainLayout";
 import ProtectedRoute from "../components/common/ProtectedRoute";
+import GuestRoute from "../components/common/GuestRoute";
 
 function AppRoutes() {
   return (
     <Routes>
-      {/* Public Routes */}
-      <Route path="/" element={<Login />} />
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
+      {/* Guest Routes — redirect ke /dashboard jika sudah login */}
+      <Route element={<GuestRoute />}>
+        <Route path="/" element={<Login />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+      </Route>
 
       {/* Protected Routes (Harus Login) */}
       <Route element={<ProtectedRoute />}>

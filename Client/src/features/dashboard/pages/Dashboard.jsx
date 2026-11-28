@@ -25,6 +25,7 @@ import {
 } from "recharts";
 import toast from "react-hot-toast";
 import { dashboardService } from "../../../services/dashboardService";
+import { projectionService } from "../../../services/projectionService";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const formatIDR = (val) => {
@@ -106,6 +107,7 @@ export default function Dashboard() {
   const [summary, setSummary] = useState(null);
   const [cashFlowData, setCashFlowData] = useState([]);
   const [recentTransactions, setRecentTransactions] = useState([]);
+  const [latestProjection, setLatestProjection] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Pilihan opsi 12 bulan terakhir
@@ -132,14 +134,16 @@ export default function Dashboard() {
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [summaryRes, cashFlowRes, recentRes] = await Promise.all([
+      const [summaryRes, cashFlowRes, recentRes, projectionRes] = await Promise.all([
         dashboardService.getSummary(selectedPeriod),
         dashboardService.getCashFlow(selectedPeriod, 5),
         dashboardService.getRecentTransactions(3),
+        projectionService.getLatest().catch(() => null), // opsional, jangan gagalkan dashboard
       ]);
       setSummary(summaryRes?.data || null);
       setCashFlowData(cashFlowRes?.data?.data || []);
       setRecentTransactions(recentRes?.data || []);
+      setLatestProjection(projectionRes?.data || null);
     } catch (err) {
       const msg = err?.message || "Gagal memuat data dashboard.";
       toast.error(msg);
@@ -442,23 +446,54 @@ export default function Dashboard() {
               </span>
             </div>
             <p className="text-[12px] leading-[16px] text-on-surface-variant">
-              Prediksi Arus Kas Bersih (Bulan Depan)
+              {latestProjection
+                ? `Prediksi ${latestProjection.detail?.[0]?.label || "Bulan Depan"}`
+                : "Prediksi Arus Kas Bersih (Bulan Depan)"}
             </p>
-            <div className="flex items-baseline gap-2 mt-2">
-              <span className="font-headline text-[32px] sm:text-[36px] leading-[44px] font-bold text-primary tracking-tight">
-                {formatIDR(
-                  summary && summary.arus_kas_bersih > 0
-                    ? Math.round(summary.arus_kas_bersih * 1.08)
-                    : 0
-                )}
-              </span>
-              <span className="inline-flex items-center text-primary text-[13px] leading-[18px] font-semibold gap-0.5">
-                <TrendingUp className="w-4 h-4" />
-                +8.0%
-              </span>
-            </div>
+
+            {/* Nilai proyeksi dari API */}
+            {loading ? (
+              <div className="flex items-baseline gap-2 mt-2">
+                <span className="inline-block w-36 h-9 bg-surface-container-low animate-pulse rounded" />
+              </div>
+            ) : latestProjection?.detail?.length > 0 ? (() => {
+              const nextPrediction = latestProjection.detail[0];
+              const prevPrediction = latestProjection.detail.length > 1
+                ? latestProjection.detail[1]
+                : null;
+              const nilaiProyeksi = nextPrediction.nilai_proyeksi;
+              // Hitung persentase perubahan dari prediksi sebelumnya jika ada,
+              // atau dari rata-rata historis bulan ini
+              const baseVal = prevPrediction
+                ? prevPrediction.nilai_proyeksi
+                : summary?.arus_kas_bersih ?? 0;
+              const pctChange = baseVal !== 0
+                ? ((nilaiProyeksi - baseVal) / Math.abs(baseVal)) * 100
+                : null;
+              const isPositive = nilaiProyeksi >= 0;
+              const pctPositive = pctChange !== null && pctChange >= 0;
+              return (
+                <div className="flex items-baseline gap-2 mt-2">
+                  <span className={`font-headline text-[32px] sm:text-[36px] leading-[44px] font-bold tracking-tight ${isPositive ? "text-primary" : "text-error"}`}>
+                    {formatIDR(nilaiProyeksi)}
+                  </span>
+                </div>
+              );
+            })() : (
+              <div className="mt-2">
+                <span className="font-headline text-[20px] leading-[28px] font-semibold text-outline">
+                  Belum ada proyeksi
+                </span>
+                <p className="text-[11px] leading-[14px] text-outline mt-1">
+                  Buat proyeksi di halaman Proyeksi Arus Kas.
+                </p>
+              </div>
+            )}
+
             <p className="text-[12px] leading-[16px] text-outline mt-1">
-              Berdasarkan tren penjualan dan siklus pengeluaran rutin toko.
+              {latestProjection
+                ? `Berdasarkan ${latestProjection.jumlah_data_historis} bulan data historis (R²: ${latestProjection.r2 ?? "-"}).`
+                : "Berdasarkan tren penjualan dan siklus pengeluaran rutin toko."}
             </p>
 
             {/* Mini Spark Bars Visualizer (Dinamis dari riwayat cashFlowData) */}
@@ -501,18 +536,34 @@ export default function Dashboard() {
                   Belum ada data riwayat
                 </div>
               )}
-              {/* Proyeksi Bar Prediksi */}
-              <div className="flex flex-col items-center gap-1 w-7">
-                <div className="w-full bg-primary rounded-t h-14 relative">
-                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 text-primary text-[10px] font-bold">
-                    ★
-                  </span>
-                </div>
-                <span className="text-[11px] leading-[14px] text-primary font-bold">
-                  Depan*
-                </span>
-              </div>
-            </div>
+              {/* Bar proyeksi — tampil hanya jika ada data proyeksi */}
+              {latestProjection?.detail?.length > 0 && (() => {
+                const maxVal = Math.max(
+                  ...cashFlowData.map((d) => Math.abs(d.arus_kas_bersih || 0)),
+                  Math.abs(latestProjection.detail[0].nilai_proyeksi || 0),
+                  1
+                );
+                const projBarH = Math.max(
+                  14,
+                  Math.min(50, Math.round((Math.abs(latestProjection.detail[0].nilai_proyeksi || 0) / maxVal) * 50))
+                );
+                const isPositiveProj = latestProjection.detail[0].nilai_proyeksi >= 0;
+                return (
+                  <div className="flex flex-col items-center gap-1 w-7">
+                    <div
+                      style={{ height: `${projBarH}px` }}
+                      className={`w-full rounded-t relative ${isPositiveProj ? "bg-primary" : "bg-error"}`}
+                    >
+                      <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 text-primary text-[10px] font-bold">
+                        ★
+                      </span>
+                    </div>
+                    <span className="text-[11px] leading-[14px] text-primary font-bold">
+                      Depan*
+                    </span>
+                  </div>
+                );
+              })()}</div>
           </div>
 
           <div className="pt-4 mt-auto">

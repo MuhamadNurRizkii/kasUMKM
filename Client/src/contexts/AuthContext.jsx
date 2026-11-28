@@ -29,9 +29,16 @@ export function AuthProvider({ children }) {
             setUser(res.data);
             localStorage.setItem("user", JSON.stringify(res.data));
           }
-        } catch {
-          // Token tidak valid atau expired
-          logout();
+        } catch (err) {
+          // Hanya logout jika server mengembalikan 401 (token benar-benar expired/invalid).
+          // Jangan logout jika terjadi network error (server lambat / offline)
+          // supaya sesi 7 hari tetap terjaga meskipun browser ditutup dan dibuka kembali.
+          const status = err?.response?.status;
+          if (status === 401 || status === 403) {
+            logout();
+          }
+          // Untuk error lain (network error, 5xx, dll) biarkan token tetap ada;
+          // user masih dianggap login berdasarkan token yang tersimpan di localStorage.
         }
       }
       setLoading(false);

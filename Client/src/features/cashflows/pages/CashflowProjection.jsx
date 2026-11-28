@@ -61,9 +61,7 @@ function ProjectionTooltip({ active, payload, label }) {
             style={{ backgroundColor: isForecast ? "#6BA783" : "#285c45" }}
           />
           <span className="text-on-surface-variant">Arus Kas Bersih:</span>
-          <span className="font-bold text-on-surface">
-            {formatIDR(val)}
-          </span>
+          <span className="font-bold text-on-surface">{formatIDR(val)}</span>
         </div>
       </div>
     );
@@ -103,7 +101,7 @@ export default function CashflowProjection() {
 
       // Hitung bulan yang memiliki transaksi
       const activeMonths = (histData?.data || []).filter(
-        (m) => m.total_pemasukan > 0 || m.total_pengeluaran > 0
+        (m) => m.total_pemasukan > 0 || m.total_pengeluaran > 0,
       ).length;
 
       // 2. Ambil proyeksi terbaru
@@ -146,11 +144,13 @@ export default function CashflowProjection() {
 
     // Cek apakah data historis mencukupi
     const activeMonths = (historical?.data || []).filter(
-      (m) => m.total_pemasukan > 0 || m.total_pengeluaran > 0
+      (m) => m.total_pemasukan > 0 || m.total_pengeluaran > 0,
     ).length;
 
     if (activeMonths < 3) {
-      toast.error("Proyeksi membutuhkan transaksi pada minimal 3 bulan historis yang berbeda.");
+      toast.error(
+        "Proyeksi membutuhkan transaksi pada minimal 3 bulan historis yang berbeda.",
+      );
       return;
     }
 
@@ -170,7 +170,7 @@ export default function CashflowProjection() {
   // Jumlah bulan aktif dengan transaksi
   const activeMonthsCount = useMemo(() => {
     return (historical?.data || []).filter(
-      (m) => m.total_pemasukan > 0 || m.total_pengeluaran > 0
+      (m) => m.total_pemasukan > 0 || m.total_pengeluaran > 0,
     ).length;
   }, [historical]);
 
@@ -210,7 +210,9 @@ export default function CashflowProjection() {
     const lastPoint = histPoints[histPoints.length - 1];
 
     const predPoints = predDetail.map((item) => {
-      const shortName = item.label ? `${item.label.slice(0, 3)}*` : item.periode_proyeksi;
+      const shortName = item.label
+        ? `${item.label.slice(0, 3)}*`
+        : item.periode_proyeksi;
       return {
         month: shortName,
         fullLabel: item.label,
@@ -228,13 +230,16 @@ export default function CashflowProjection() {
 
   // Card 1 data: hasil prediksi periode berikutnya
   const nextMonthPrediction = projection?.detail?.[0] || null;
-  const lastHistoricalMonth = historicalList.length > 0
-    ? historicalList[historicalList.length - 1]
-    : null;
+  const lastHistoricalMonth =
+    historicalList.length > 0
+      ? historicalList[historicalList.length - 1]
+      : null;
 
   const nextMonthDiff = useMemo(() => {
-    if (!nextMonthPrediction || !lastHistoricalMonth) return { nominal: 0, percent: 0 };
-    const diff = nextMonthPrediction.nilai_proyeksi - lastHistoricalMonth.arus_kas_bersih;
+    if (!nextMonthPrediction || !lastHistoricalMonth)
+      return { nominal: 0, percent: 0 };
+    const diff =
+      nextMonthPrediction.nilai_proyeksi - lastHistoricalMonth.arus_kas_bersih;
     const base = Math.abs(lastHistoricalMonth.arus_kas_bersih);
     const percent = base > 0 ? ((diff / base) * 100).toFixed(1) : 0;
     return { nominal: diff, percent: Number(percent) };
@@ -247,7 +252,10 @@ export default function CashflowProjection() {
   // Skor reliabilitas model
   const reliabilityScore = useMemo(() => {
     if (!projection?.mae || !historicalAvg) return 9.2;
-    const relError = Math.min(1, projection.mae / Math.max(1, Math.abs(historicalAvg)));
+    const relError = Math.min(
+      1,
+      projection.mae / Math.max(1, Math.abs(historicalAvg)),
+    );
     return Math.max(6.0, Math.min(9.9, (1 - relError * 0.4) * 10)).toFixed(1);
   }, [projection, historicalAvg]);
 
@@ -280,7 +288,9 @@ export default function CashflowProjection() {
             title="Hitung ulang proyeksi"
             className="flex items-center gap-2 px-3.5 py-2.5 bg-surface-container-lowest text-primary font-headline text-[14px] font-semibold rounded-xl shadow-sm hover:bg-surface-container-low transition-all disabled:opacity-50 cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 ${generating ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`w-4 h-4 ${generating ? "animate-spin" : ""}`}
+            />
             <span>{generating ? "Menghitung..." : "Hitung Ulang"}</span>
           </button>
 
@@ -350,7 +360,8 @@ export default function CashflowProjection() {
               </h4>
               <p className="text-[13px] text-amber-800 mt-0.5">
                 Model regresi linear membutuhkan transaksi minimal pada{" "}
-                <strong>3 bulan historis berbeda</strong> untuk membentuk garis tren. Saat ini baru ada{" "}
+                <strong>3 bulan historis berbeda</strong> untuk membentuk garis
+                tren. Saat ini baru ada{" "}
                 <strong>{activeMonthsCount} bulan aktif</strong>.
               </p>
             </div>
@@ -402,7 +413,9 @@ export default function CashflowProjection() {
               <div className="w-full h-full flex flex-col items-center justify-center text-outline gap-2">
                 <Loader2 className="w-7 h-7 animate-spin text-primary" />
                 <span className="text-[13px]">
-                  {generating ? "Menghitung regresi linear..." : "Memuat data proyeksi..."}
+                  {generating
+                    ? "Menghitung regresi linear..."
+                    : "Memuat data proyeksi..."}
                 </span>
               </div>
             ) : chartData.length === 0 ? (
@@ -417,14 +430,42 @@ export default function CashflowProjection() {
                 >
                   <defs>
                     {/* Historical Gradient */}
-                    <linearGradient id="actualGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#285c45" stopOpacity={0.25} />
-                      <stop offset="100%" stopColor="#285c45" stopOpacity={0.01} />
+                    <linearGradient
+                      id="actualGradient"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor="#285c45"
+                        stopOpacity={0.25}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="#285c45"
+                        stopOpacity={0.01}
+                      />
                     </linearGradient>
                     {/* Forecast Gradient */}
-                    <linearGradient id="predGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#6BA783" stopOpacity={0.25} />
-                      <stop offset="100%" stopColor="#6BA783" stopOpacity={0.01} />
+                    <linearGradient
+                      id="predGradient"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor="#6BA783"
+                        stopOpacity={0.25}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="#6BA783"
+                        stopOpacity={0.01}
+                      />
                     </linearGradient>
                   </defs>
 
@@ -485,7 +526,12 @@ export default function CashflowProjection() {
                     dataKey="aktual"
                     stroke="#285c45"
                     strokeWidth={3}
-                    dot={{ r: 4, fill: "#ffffff", stroke: "#285c45", strokeWidth: 2 }}
+                    dot={{
+                      r: 4,
+                      fill: "#ffffff",
+                      stroke: "#285c45",
+                      strokeWidth: 2,
+                    }}
                     activeDot={{ r: 6, fill: "#285c45" }}
                   />
 
@@ -496,7 +542,12 @@ export default function CashflowProjection() {
                     stroke="#6BA783"
                     strokeWidth={3}
                     strokeDasharray="5 5"
-                    dot={{ r: 4, fill: "#ffffff", stroke: "#6BA783", strokeWidth: 2 }}
+                    dot={{
+                      r: 4,
+                      fill: "#ffffff",
+                      stroke: "#6BA783",
+                      strokeWidth: 2,
+                    }}
                     activeDot={{ r: 6, fill: "#6BA783" }}
                   />
                 </ComposedChart>
@@ -509,7 +560,8 @@ export default function CashflowProjection() {
             <div className="flex items-center gap-2">
               <Info className="w-4 h-4 text-primary-container shrink-0" />
               <span className="text-[12px] leading-[16px]">
-                *Tanda bintang mengindikasikan nilai estimasi regresi masa mendatang.
+                *Tanda bintang mengindikasikan nilai estimasi regresi masa
+                mendatang.
               </span>
             </div>
             <span className="text-[11px] leading-[14px] uppercase font-semibold text-primary">
@@ -674,7 +726,8 @@ export default function CashflowProjection() {
                   Rekomendasi Modal Kas
                 </div>
                 <div className="font-headline text-[16px] leading-[24px] font-semibold text-on-surface">
-                  {nextMonthPrediction && nextMonthPrediction.nilai_proyeksi >= 0
+                  {nextMonthPrediction &&
+                  nextMonthPrediction.nilai_proyeksi >= 0
                     ? "Cadangan Kas Sehat"
                     : "Waspada Defisit Kas"}
                 </div>
@@ -763,7 +816,9 @@ export default function CashflowProjection() {
             <div className="flex-1 bg-surface-container-high h-2 rounded-full overflow-hidden">
               <div
                 className="bg-primary-container h-full rounded-full transition-all"
-                style={{ width: `${Math.round(Number(reliabilityScore) * 10)}%` }}
+                style={{
+                  width: `${Math.round(Number(reliabilityScore) * 10)}%`,
+                }}
               />
             </div>
             <span className="text-[11px] leading-[14px] font-semibold text-primary">
