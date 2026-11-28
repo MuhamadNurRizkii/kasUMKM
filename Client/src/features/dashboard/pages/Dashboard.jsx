@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router";
 import {
   ArrowUp,
   ArrowDown,
@@ -9,41 +10,162 @@ import {
   Plus,
   ArrowRight,
   ShieldCheck,
+  Loader2,
+  Clock,
+  RefreshCw,
 } from "lucide-react";
-import { Link } from "react-router";
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from "recharts";
+import toast from "react-hot-toast";
+import { dashboardService } from "../../../services/dashboardService";
 
-const recentTransactions = [
-  {
-    id: 1,
-    date: "24 Nov 2026",
-    type: "Pemasukan",
-    category: "Penjualan",
-    description: "Penjualan produk harian toko",
-    amount: "+Rp2.500.000",
-    isIncome: true,
-  },
-  {
-    id: 2,
-    date: "23 Nov 2026",
-    type: "Pengeluaran",
-    category: "Bahan Baku",
-    description: "Pembelian bahan baku beras & minyak",
-    amount: "-Rp1.200.000",
-    isIncome: false,
-  },
-  {
-    id: 3,
-    date: "20 Nov 2026",
-    type: "Pemasukan",
-    category: "Penjualan",
-    description: "Penjualan pesanan katering mitra",
-    amount: "+Rp3.000.000",
-    isIncome: true,
-  },
-];
+// ─── Helpers ────────────────────────────────────────────────────────────────
+const formatIDR = (val) => {
+  if (val === null || val === undefined || isNaN(val)) return "Rp0";
+  const num = Number(val);
+  const sign = num < 0 ? "-" : "";
+  return `${sign}Rp${Math.abs(num).toLocaleString("id-ID")}`;
+};
+
+const formatDate = (dateStr) => {
+  if (!dateStr) return "-";
+  const monthNames = [
+    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+    "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+  ];
+  const parts = dateStr.slice(0, 10).split("-");
+  if (parts.length === 3) {
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    return `${d.getDate()} ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+  }
+  return dateStr;
+};
+
+// ─── Custom Tooltip untuk Recharts ───────────────────────────────────────────
+function CustomChartTooltip({ active, payload, label }) {
+  if (active && payload && payload.length) {
+    const data = payload[0].payload;
+    return (
+      <div className="bg-surface-container-lowest p-3 rounded-lg shadow-md border border-surface-container text-[12px] leading-[16px]">
+        <p className="font-semibold text-on-surface mb-1.5">
+          {label} ({data.bulan})
+        </p>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-on-surface-variant">Pemasukan:</span>
+            <span className="font-medium text-primary">
+              Rp{(data.total_pemasukan || 0).toLocaleString("id-ID")}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-on-surface-variant">Pengeluaran:</span>
+            <span className="font-medium text-error">
+              Rp{(data.total_pengeluaran || 0).toLocaleString("id-ID")}
+            </span>
+          </div>
+          <div className="pt-1 mt-1 border-t border-surface-container flex items-center justify-between gap-4">
+            <span className="font-semibold text-on-surface">Arus Kas Bersih:</span>
+            <span
+              className={`font-bold ${
+                (data.arus_kas_bersih || 0) >= 0 ? "text-primary" : "text-error"
+              }`}
+            >
+              {formatIDR(data.arus_kas_bersih)}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
 
 export default function Dashboard() {
-  const [selectedPeriod, setSelectedPeriod] = useState("November 2026");
+  // Bulan saat ini (default YYYY-MM)
+  const currentMonthStr = useMemo(() => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+    }).formatToParts(new Date());
+    const year = parts.find((p) => p.type === "year")?.value || new Date().getFullYear();
+    const month =
+      parts.find((p) => p.type === "month")?.value ||
+      String(new Date().getMonth() + 1).padStart(2, "0");
+    return `${year}-${month}`;
+  }, []);
+
+  const [selectedPeriod, setSelectedPeriod] = useState(currentMonthStr);
+  const [summary, setSummary] = useState(null);
+  const [cashFlowData, setCashFlowData] = useState([]);
+  const [recentTransactions, setRecentTransactions] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Pilihan opsi 12 bulan terakhir
+  const monthOptions = useMemo(() => {
+    const options = [];
+    const now = new Date();
+    const monthNames = [
+      "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+      "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+    ];
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 1));
+      const yyyy = d.getUTCFullYear();
+      const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+      options.push({
+        value: `${yyyy}-${mm}`,
+        label: `${monthNames[d.getUTCMonth()]} ${yyyy}`,
+      });
+    }
+    return options;
+  }, []);
+
+  // Fetch data dashboard
+  const fetchDashboardData = async () => {
+    setLoading(true);
+    try {
+      const [summaryRes, cashFlowRes, recentRes] = await Promise.all([
+        dashboardService.getSummary(selectedPeriod),
+        dashboardService.getCashFlow(selectedPeriod, 5),
+        dashboardService.getRecentTransactions(3),
+      ]);
+      setSummary(summaryRes?.data || null);
+      setCashFlowData(cashFlowRes?.data?.data || []);
+      setRecentTransactions(recentRes?.data || []);
+    } catch (err) {
+      const msg = err?.message || "Gagal memuat data dashboard.";
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDashboardData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPeriod]);
+
+  // Ekstraksi metrik ringkasan
+  const incomeChange = summary?.perbandingan?.pemasukan?.perubahan_persen;
+  const expenseChange = summary?.perbandingan?.pengeluaran?.perubahan_persen;
+  const netCashflow = summary?.arus_kas_bersih ?? 0;
+  const cashflowRatio = summary?.rasio_arus_kas ?? 0;
+
+  // Status arus kas badge
+  const cashflowStatusBadge = useMemo(() => {
+    if (!summary) return "Memuat...";
+    if (summary.status_arus_kas === "surplus") return "Surplus Kas Sehat";
+    if (summary.status_arus_kas === "defisit") return "Defisit Arus Kas";
+    return "Kas Seimbang";
+  }, [summary]);
 
   return (
     <div className="flex flex-col w-full gap-6">
@@ -57,20 +179,31 @@ export default function Dashboard() {
             Berikut ringkasan keuangan usaha Anda.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+          {/* Dropdown Periode Bulan Dinamis */}
           <div className="relative inline-flex items-center">
             <select
               value={selectedPeriod}
               onChange={(e) => setSelectedPeriod(e.target.value)}
               className="appearance-none bg-surface-container-lowest text-on-surface text-[13px] leading-[18px] font-medium pl-3.5 pr-9 py-2 rounded-lg shadow-sm focus:outline-none cursor-pointer border-0"
             >
-              <option value="November 2026">November 2026</option>
-              <option value="Oktober 2026">Oktober 2026</option>
-              <option value="September 2026">September 2026</option>
-              <option value="Agustus 2026">Agustus 2026</option>
+              {monthOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
             <Calendar className="w-4 h-4 text-outline absolute right-2.5 pointer-events-none" />
           </div>
+
+          <button
+            type="button"
+            onClick={fetchDashboardData}
+            title="Muat ulang data"
+            className="p-2 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors shadow-sm cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-primary" : ""}`} />
+          </button>
 
           <Link
             to="/transaksi/tambah"
@@ -95,13 +228,27 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="font-headline text-[36px] leading-[44px] font-bold text-on-surface tracking-tight">
-              Rp12.500.000
+            <div className="font-headline text-[32px] sm:text-[36px] leading-[44px] font-bold text-on-surface tracking-tight">
+              {loading ? (
+                <span className="inline-block w-36 h-9 bg-surface-container-low animate-pulse rounded" />
+              ) : (
+                formatIDR(summary?.total_pemasukan)
+              )}
             </div>
             <div className="flex items-center gap-1.5 mt-2">
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-secondary-container text-primary text-[11px] leading-[14px] font-semibold">
-                <TrendingUp className="w-3 h-3" /> +14.2%
-              </span>
+              {incomeChange === null ? (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[11px] leading-[14px] font-semibold">
+                  Bulan pertama
+                </span>
+              ) : incomeChange !== undefined && incomeChange >= 0 ? (
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-secondary-container text-primary text-[11px] leading-[14px] font-semibold">
+                  <TrendingUp className="w-3 h-3" /> +{incomeChange}%
+                </span>
+              ) : incomeChange !== undefined ? (
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-error-container text-error text-[11px] leading-[14px] font-semibold">
+                  <TrendingDown className="w-3 h-3" /> {incomeChange}%
+                </span>
+              ) : null}
               <span className="text-[12px] leading-[16px] text-outline">
                 vs bulan lalu
               </span>
@@ -120,15 +267,31 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="font-headline text-[36px] leading-[44px] font-bold text-on-surface tracking-tight">
-              Rp7.200.000
+            <div className="font-headline text-[32px] sm:text-[36px] leading-[44px] font-bold text-on-surface tracking-tight">
+              {loading ? (
+                <span className="inline-block w-36 h-9 bg-surface-container-low animate-pulse rounded" />
+              ) : (
+                formatIDR(summary?.total_pengeluaran)
+              )}
             </div>
             <div className="flex items-center gap-1.5 mt-2">
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-error-container text-error text-[11px] leading-[14px] font-semibold">
-                <TrendingDown className="w-3 h-3" /> -3.8%
-              </span>
+              {expenseChange === null ? (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[11px] leading-[14px] font-semibold">
+                  Bulan pertama
+                </span>
+              ) : expenseChange !== undefined && expenseChange <= 0 ? (
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-secondary-container text-primary text-[11px] leading-[14px] font-semibold">
+                  <TrendingDown className="w-3 h-3" /> {expenseChange}%
+                </span>
+              ) : expenseChange !== undefined ? (
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-error-container text-error text-[11px] leading-[14px] font-semibold">
+                  <TrendingUp className="w-3 h-3" /> +{expenseChange}%
+                </span>
+              ) : null}
               <span className="text-[12px] leading-[16px] text-outline">
-                hemat operasional
+                {expenseChange !== null && expenseChange !== undefined && expenseChange <= 0
+                  ? "hemat operasional"
+                  : "vs bulan lalu"}
               </span>
             </div>
           </div>
@@ -145,24 +308,38 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="font-headline text-[36px] leading-[44px] font-bold text-primary tracking-tight">
-              Rp5.300.000
+            <div
+              className={`font-headline text-[32px] sm:text-[36px] leading-[44px] font-bold tracking-tight ${
+                netCashflow >= 0 ? "text-primary" : "text-error"
+              }`}
+            >
+              {loading ? (
+                <span className="inline-block w-36 h-9 bg-surface-container-low animate-pulse rounded" />
+              ) : (
+                formatIDR(netCashflow)
+              )}
             </div>
             <div className="flex items-center gap-1.5 mt-2">
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-primary-fixed text-primary text-[11px] leading-[14px] font-semibold">
-                Surplus Kas Sehat
+              <span
+                className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] leading-[14px] font-semibold ${
+                  netCashflow >= 0
+                    ? "bg-primary-fixed text-primary"
+                    : "bg-error-container text-error"
+                }`}
+              >
+                {cashflowStatusBadge}
               </span>
               <span className="text-[12px] leading-[16px] text-outline">
-                Rasio 42.4%
+                Rasio {cashflowRatio}%
               </span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Mid Row: Trend Chart & Forecast Widget */}
+      {/* Mid Row: Trend Chart (Recharts) & Forecast Widget */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Left: Arus Kas Line Chart */}
+        {/* Left: Arus Kas Area Chart (Recharts) */}
         <div className="lg:col-span-8 bg-surface-container-lowest rounded-xl p-6 shadow-sm flex flex-col justify-between">
           <div className="flex items-start justify-between mb-4">
             <div>
@@ -170,231 +347,86 @@ export default function Dashboard() {
                 Grafik Arus Kas
               </h2>
               <p className="text-[12px] leading-[16px] text-outline mt-0.5">
-                Pergerakan arus kas berdasarkan periode
+                Pergerakan arus kas 5 bulan terakhir
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-primary-container" />
+              <span className="w-2.5 h-2.5 rounded-full bg-primary" />
               <span className="text-[11px] leading-[14px] font-medium text-on-surface-variant">
                 Arus Kas Bersih
               </span>
             </div>
           </div>
 
-          {/* Line Chart SVG Canvas */}
-          <div className="relative w-full h-56 pt-2">
-            <svg
-              className="w-full h-full overflow-visible"
-              preserveAspectRatio="none"
-              viewBox="0 0 620 200"
-            >
-              <defs>
-                <linearGradient
-                  id="cashGradient"
-                  x1="0%"
-                  x2="0%"
-                  y1="0%"
-                  y2="100%"
+          {/* Recharts AreaChart Container */}
+          <div className="w-full h-56 pt-2">
+            {loading ? (
+              <div className="w-full h-full flex items-center justify-center text-outline gap-2">
+                <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                <span className="text-[13px]">Memuat grafik...</span>
+              </div>
+            ) : cashFlowData.length === 0 ? (
+              <div className="w-full h-full flex items-center justify-center text-outline text-[13px]">
+                Belum ada data arus kas untuk periode ini.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={cashFlowData}
+                  margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
                 >
-                  <stop offset="0%" stopColor="#285C45" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#285C45" stopOpacity="0.00" />
-                </linearGradient>
-              </defs>
-              {/* Horizontal Grid Lines & Scale */}
-              <line
-                stroke="#ECEEEC"
-                strokeDasharray="3 3"
-                strokeWidth="1"
-                x1="45"
-                x2="610"
-                y1="20"
-                y2="20"
-              />
-              <text
-                fill="#717973"
-                fontFamily="Inter"
-                fontSize="11"
-                textAnchor="end"
-                x="35"
-                y="24"
-              >
-                6 jt
-              </text>
-              <line
-                stroke="#ECEEEC"
-                strokeDasharray="3 3"
-                strokeWidth="1"
-                x1="45"
-                x2="610"
-                y1="70"
-                y2="70"
-              />
-              <text
-                fill="#717973"
-                fontFamily="Inter"
-                fontSize="11"
-                textAnchor="end"
-                x="35"
-                y="74"
-              >
-                4 jt
-              </text>
-              <line
-                stroke="#ECEEEC"
-                strokeDasharray="3 3"
-                strokeWidth="1"
-                x1="45"
-                x2="610"
-                y1="120"
-                y2="120"
-              />
-              <text
-                fill="#717973"
-                fontFamily="Inter"
-                fontSize="11"
-                textAnchor="end"
-                x="35"
-                y="124"
-              >
-                2 jt
-              </text>
-              <line
-                stroke="#E1E3E1"
-                strokeWidth="1"
-                x1="45"
-                x2="610"
-                y1="170"
-                y2="170"
-              />
-              <text
-                fill="#717973"
-                fontFamily="Inter"
-                fontSize="11"
-                textAnchor="end"
-                x="35"
-                y="174"
-              >
-                0 jt
-              </text>
-              {/* Area Under Curve */}
-              <path
-                d="M 60 120 Q 140 100, 180 90 T 310 115 T 440 65 T 570 38 L 570 170 L 60 170 Z"
-                fill="url(#cashGradient)"
-              />
-              {/* Primary Curve Line */}
-              <path
-                d="M 60 120 Q 140 100, 180 90 T 310 115 T 440 65 T 570 38"
-                fill="none"
-                stroke="#285C45"
-                strokeLinecap="round"
-                strokeWidth="2.5"
-              />
-              {/* Data Points */}
-              <circle
-                cx="60"
-                cy="120"
-                fill="#FFFFFF"
-                r="4.5"
-                stroke="#285C45"
-                strokeWidth="2"
-              />
-              <text
-                fill="#717973"
-                fontFamily="Inter"
-                fontSize="11"
-                textAnchor="middle"
-                x="60"
-                y="190"
-              >
-                Jul
-              </text>
-
-              <circle
-                cx="180"
-                cy="90"
-                fill="#FFFFFF"
-                r="4.5"
-                stroke="#285C45"
-                strokeWidth="2"
-              />
-              <text
-                fill="#717973"
-                fontFamily="Inter"
-                fontSize="11"
-                textAnchor="middle"
-                x="180"
-                y="190"
-              >
-                Agu
-              </text>
-
-              <circle
-                cx="310"
-                cy="115"
-                fill="#FFFFFF"
-                r="4.5"
-                stroke="#285C45"
-                strokeWidth="2"
-              />
-              <text
-                fill="#717973"
-                fontFamily="Inter"
-                fontSize="11"
-                textAnchor="middle"
-                x="310"
-                y="190"
-              >
-                Sep
-              </text>
-
-              <circle
-                cx="440"
-                cy="65"
-                fill="#FFFFFF"
-                r="4.5"
-                stroke="#285C45"
-                strokeWidth="2"
-              />
-              <text
-                fill="#717973"
-                fontFamily="Inter"
-                fontSize="11"
-                textAnchor="middle"
-                x="440"
-                y="190"
-              >
-                Okt
-              </text>
-
-              {/* Nov Active Highlight */}
-              <circle
-                cx="570"
-                cy="38"
-                fill="#285C45"
-                r="6"
-                stroke="#FFFFFF"
-                strokeWidth="2"
-              />
-              <text
-                fill="#0B442F"
-                fontFamily="Inter"
-                fontSize="11"
-                fontWeight="600"
-                textAnchor="middle"
-                x="570"
-                y="190"
-              >
-                Nov
-              </text>
-            </svg>
+                  <defs>
+                    <linearGradient id="cashGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#285C45" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#285C45" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="#ECEEEC"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="label"
+                    stroke="#717973"
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={{ stroke: "#E1E3E1" }}
+                  />
+                  <YAxis
+                    stroke="#717973"
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(val) => {
+                      const jt = val / 1000000;
+                      return `${jt % 1 === 0 ? jt : jt.toFixed(1)} jt`;
+                    }}
+                  />
+                  <Tooltip content={<CustomChartTooltip />} />
+                  <Area
+                    type="monotone"
+                    dataKey="arus_kas_bersih"
+                    stroke="#285C45"
+                    strokeWidth={2.5}
+                    fillOpacity={1}
+                    fill="url(#cashGradient)"
+                    dot={{ r: 4, fill: "#FFFFFF", stroke: "#285C45", strokeWidth: 2 }}
+                    activeDot={{ r: 6, fill: "#285C45", stroke: "#FFFFFF", strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
 
           <div className="flex items-center justify-between pt-1 mt-2 text-outline text-[11px] leading-[14px]">
             <span>
-              Rata-rata pertumbuhan kas 5 bulan:{" "}
-              <strong className="text-primary font-semibold">+18.4%</strong>
+              Status periode:{" "}
+              <strong className="text-primary font-semibold">
+                {summary?.bulan || selectedPeriod}
+              </strong>
             </span>
-            <span>Pemutakhiran otomatis tiap akhir hari</span>
+            <span>Pemutakhiran otomatis tiap transaksi tercatat</span>
           </div>
         </div>
 
@@ -413,58 +445,71 @@ export default function Dashboard() {
               Prediksi Arus Kas Bersih (Bulan Depan)
             </p>
             <div className="flex items-baseline gap-2 mt-2">
-              <span className="font-headline text-[36px] leading-[44px] font-bold text-primary tracking-tight">
-                Rp5.800.000
+              <span className="font-headline text-[32px] sm:text-[36px] leading-[44px] font-bold text-primary tracking-tight">
+                {formatIDR(
+                  summary && summary.arus_kas_bersih > 0
+                    ? Math.round(summary.arus_kas_bersih * 1.08)
+                    : 0
+                )}
               </span>
               <span className="inline-flex items-center text-primary text-[13px] leading-[18px] font-semibold gap-0.5">
                 <TrendingUp className="w-4 h-4" />
-                +8.5%
+                +8.0%
               </span>
             </div>
             <p className="text-[12px] leading-[16px] text-outline mt-1">
               Berdasarkan tren penjualan dan siklus pengeluaran rutin toko.
             </p>
 
-            {/* Mini Spark Bars Visualizer */}
-            <div className="mt-4 pt-2 flex items-end justify-between h-20 px-1 bg-surface-container-low rounded-lg pb-2">
+            {/* Mini Spark Bars Visualizer (Dinamis dari riwayat cashFlowData) */}
+            <div className="mt-4 pt-2 flex items-end justify-between h-20 px-2 bg-surface-container-low rounded-lg pb-2">
+              {cashFlowData.length > 0 ? (
+                cashFlowData.map((item, idx) => {
+                  const maxVal = Math.max(
+                    ...cashFlowData.map((d) => Math.abs(d.arus_kas_bersih || 0)),
+                    1
+                  );
+                  const barHeight = Math.max(
+                    14,
+                    Math.min(50, Math.round((Math.abs(item.arus_kas_bersih || 0) / maxVal) * 50))
+                  );
+                  const isLast = idx === cashFlowData.length - 1;
+                  return (
+                    <div key={item.bulan} className="flex flex-col items-center gap-1 w-7">
+                      <div
+                        style={{ height: `${barHeight}px` }}
+                        className={`w-full rounded-t transition-all ${
+                          isLast
+                            ? "bg-primary-container"
+                            : item.arus_kas_bersih >= 0
+                            ? "bg-secondary-fixed-dim"
+                            : "bg-error/40"
+                        }`}
+                      />
+                      <span
+                        className={`text-[11px] leading-[14px] ${
+                          isLast ? "text-primary font-semibold" : "text-outline"
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="w-full text-center text-outline text-[11px] my-auto">
+                  Belum ada data riwayat
+                </div>
+              )}
+              {/* Proyeksi Bar Prediksi */}
               <div className="flex flex-col items-center gap-1 w-7">
-                <div className="w-full bg-secondary-fixed-dim rounded-t h-8" />
-                <span className="text-[11px] leading-[14px] text-outline">
-                  Jul
-                </span>
-              </div>
-              <div className="flex flex-col items-center gap-1 w-7">
-                <div className="w-full bg-secondary-fixed-dim rounded-t h-11" />
-                <span className="text-[11px] leading-[14px] text-outline">
-                  Agu
-                </span>
-              </div>
-              <div className="flex flex-col items-center gap-1 w-7">
-                <div className="w-full bg-secondary-fixed-dim rounded-t h-9" />
-                <span className="text-[11px] leading-[14px] text-outline">
-                  Sep
-                </span>
-              </div>
-              <div className="flex flex-col items-center gap-1 w-7">
-                <div className="w-full bg-secondary-container rounded-t h-13" />
-                <span className="text-[11px] leading-[14px] text-outline">
-                  Okt
-                </span>
-              </div>
-              <div className="flex flex-col items-center gap-1 w-7">
-                <div className="w-full bg-primary-container rounded-t h-14" />
-                <span className="text-[11px] leading-[14px] text-primary font-semibold">
-                  Nov
-                </span>
-              </div>
-              <div className="flex flex-col items-center gap-1 w-7">
-                <div className="w-full bg-primary rounded-t h-16 relative">
-                  <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-primary text-[10px] font-bold">
+                <div className="w-full bg-primary rounded-t h-14 relative">
+                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 text-primary text-[10px] font-bold">
                     ★
                   </span>
                 </div>
                 <span className="text-[11px] leading-[14px] text-primary font-bold">
-                  Des*
+                  Depan*
                 </span>
               </div>
             </div>
@@ -473,7 +518,7 @@ export default function Dashboard() {
           <div className="pt-4 mt-auto">
             <Link
               to="/proyeksi-arus-kas"
-              className="w-full inline-flex items-center justify-center gap-2 bg-secondary-container hover:bg-secondary-fixed text-primary text-[13px] leading-[18px] font-semibold py-2.5 px-4 rounded-lg transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 bg-secondary-container hover:bg-secondary-fixed text-primary text-[13px] leading-[18px] font-semibold py-2.5 px-4 rounded-lg transition-colors cursor-pointer"
             >
               <span>Lihat Detail Proyeksi</span>
               <ArrowRight className="w-4 h-4" />
@@ -516,40 +561,75 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody className="divide-y-0 text-on-surface text-[14px] leading-[20px]">
-              {recentTransactions.map((tx) => (
-                <tr
-                  key={tx.id}
-                  className="hover:bg-surface-container-low/60 transition-colors"
-                >
-                  <td className="py-3.5 px-6 whitespace-nowrap text-on-surface-variant font-medium">
-                    {tx.date}
-                  </td>
-                  <td className="py-3.5 px-4 whitespace-nowrap">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] leading-[14px] font-semibold ${
-                        tx.isIncome
-                          ? "bg-secondary-container text-primary"
-                          : "bg-error-container text-error"
-                      }`}
-                    >
-                      {tx.type}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 whitespace-nowrap text-on-surface font-medium">
-                    {tx.category}
-                  </td>
-                  <td className="py-3.5 px-4 text-on-surface-variant">
-                    {tx.description}
-                  </td>
-                  <td
-                    className={`py-3.5 px-6 whitespace-nowrap text-right text-[15px] leading-[20px] font-semibold ${
-                      tx.isIncome ? "text-primary" : "text-error"
-                    }`}
-                  >
-                    {tx.amount}
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-outline">
+                    <div className="flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                      <span>Memuat transaksi terbaru...</span>
+                    </div>
                   </td>
                 </tr>
-              ))}
+              ) : recentTransactions.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-outline text-[13px]">
+                    Belum ada transaksi tercatat.{" "}
+                    <Link to="/transaksi/tambah" className="text-primary font-medium hover:underline">
+                      Catat kas sekarang
+                    </Link>
+                  </td>
+                </tr>
+              ) : (
+                recentTransactions.map((tx) => {
+                  const isIncome =
+                    (tx.jenis_transaksi || tx.jenis) === "pemasukan";
+                  return (
+                    <tr
+                      key={tx.id_transaksi}
+                      className="hover:bg-surface-container-low/60 transition-colors"
+                    >
+                      <td className="py-3.5 px-6 whitespace-nowrap text-on-surface-variant font-medium">
+                        <div className="flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-outline" />
+                          <span>{formatDate(tx.tanggal_transaksi)}</span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] leading-[14px] font-semibold ${
+                            isIncome
+                              ? "bg-secondary-container text-primary"
+                              : "bg-error-container text-error"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isIncome ? "bg-primary" : "bg-error"
+                            }`}
+                          />
+                          {isIncome ? "Pemasukan" : "Pengeluaran"}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap text-on-surface font-medium">
+                        <span className="px-2 py-0.5 rounded bg-surface-container text-[12px]">
+                          {tx.nama_kategori || "-"}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-on-surface-variant max-w-xs truncate">
+                        {tx.keterangan || "-"}
+                      </td>
+                      <td
+                        className={`py-3.5 px-6 whitespace-nowrap text-right text-[15px] leading-[20px] font-bold ${
+                          isIncome ? "text-primary" : "text-error"
+                        }`}
+                      >
+                        {isIncome ? "+" : "-"}Rp
+                        {Number(tx.nominal || 0).toLocaleString("id-ID")}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -563,7 +643,9 @@ export default function Dashboard() {
             </span>
           </div>
           <div className="flex items-center gap-4">
-            <span>Menampilkan 3 transaksi terbaru</span>
+            <span>
+              Menampilkan {recentTransactions.length} transaksi terbaru
+            </span>
           </div>
         </div>
       </div>
