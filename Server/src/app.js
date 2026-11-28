@@ -2,6 +2,8 @@ import express from "express";
 import cors from "cors";
 import morgan from "morgan";
 import auth from "./routes/authRoutes.js";
+import { category } from "./routes/categoryRoutes.js";
+import transaction from "./routes/transactionRoutes.js";
 
 const app = express();
 
@@ -19,5 +21,7 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api", auth);
+app.use("/api/kategori", category);
+app.use("/api/transaksi", transaction);
 
 export default app;

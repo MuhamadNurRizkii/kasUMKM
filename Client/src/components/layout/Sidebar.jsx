@@ -1,4 +1,4 @@
-import { NavLink } from "react-router";
+import { NavLink, useNavigate } from "react-router";
 import {
   LayoutDashboard,
   ReceiptText,
@@ -8,6 +8,7 @@ import {
   LogOut,
 } from "lucide-react";
 import logoImg from "../../assets/screen.png";
+import { useAuth } from "../../contexts/AuthContext";
 
 const navItems = [
   {
@@ -38,6 +39,17 @@ const navItems = [
 ];
 
 export default function Sidebar() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = (e) => {
+    e.preventDefault();
+    if (window.confirm("Apakah Anda yakin ingin keluar dari akun KasUMKM?")) {
+      logout();
+      navigate("/login");
+    }
+  };
+
   return (
     <aside className="fixed left-0 top-0 h-screen w-[230px] bg-surface-container-lowest z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
       <div className="flex flex-col">
@@ -79,13 +91,14 @@ export default function Sidebar() {
 
       {/* Logout Action */}
       <div className="p-2 mb-2">
-        <NavLink
-          to="/login"
-          className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-error hover:bg-error-container hover:text-on-error-container transition-all text-[14px] leading-[20px]"
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full flex items-center gap-2 px-4 py-2.5 rounded-lg text-error hover:bg-error-container hover:text-on-error-container transition-all text-[14px] leading-[20px] cursor-pointer"
         >
           <LogOut className="w-5 h-5 shrink-0" />
           <span>Keluar</span>
-        </NavLink>
+        </button>
       </div>
     </aside>
   );

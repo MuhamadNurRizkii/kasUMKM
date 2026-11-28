@@ -1,4 +1,6 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
+import Swal from "sweetalert2";
+import toast from "react-hot-toast";
 import {
   Plus,
   Search,
@@ -9,34 +11,69 @@ import {
   ChevronRight,
   X,
   CheckCircle2,
+  Loader2,
+  AlertCircle,
+  FolderOpen,
 } from "lucide-react";
-
-const INITIAL_CATEGORIES = [
-  { id: 1, name: "Penjualan", type: "pemasukan" },
-  { id: 2, name: "Modal", type: "pemasukan" },
-  { id: 3, name: "Pembelian Bahan Baku", type: "pengeluaran" },
-  { id: 4, name: "Biaya Operasional", type: "pengeluaran" },
-  { id: 5, name: "Transportasi", type: "pengeluaran" },
-];
+import { categoryService } from "../../../services/categoryService";
 
 export default function Categories() {
-  const [categories, setCategories] = useState(INITIAL_CATEGORIES);
+  const [categories, setCategories] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState("all");
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState("");
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
   const [categoryName, setCategoryName] = useState("");
   const [categoryType, setCategoryType] = useState("pemasukan");
+  const [submitLoading, setSubmitLoading] = useState(false);
+  const [modalError, setModalError] = useState("");
+
+  // Ambil data kategori dari backend
+  const fetchCategories = useCallback(async () => {
+    setLoading(true);
+    setFetchError("");
+    try {
+      const res = await categoryService.getAll();
+      setCategories(res?.data || []);
+    } catch (err) {
+      setFetchError(err.message || "Gagal memuat data kategori.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    categoryService
+      .getAll()
+      .then((res) => {
+        if (isMounted) setCategories(res?.data || []);
+      })
+      .catch((err) => {
+        if (isMounted) setFetchError(err.message || "Gagal memuat data kategori.");
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Filter logic
   const filteredCategories = useMemo(() => {
     return categories.filter((cat) => {
-      const matchSearch = cat.name
+      const catName = cat.nama_kategori || "";
+      const matchSearch = catName
         .toLowerCase()
         .includes(searchQuery.toLowerCase().trim());
-      const matchType = selectedType === "all" || cat.type === selectedType;
+      const matchType =
+        selectedType === "all" || cat.jenis_transaksi === selectedType;
       return matchSearch && matchType;
     });
   }, [categories, searchQuery, selectedType]);
@@ -45,55 +82,102 @@ export default function Categories() {
     setEditingCategory(null);
     setCategoryName("");
     setCategoryType("pemasukan");
+    setModalError("");
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (category) => {
     setEditingCategory(category);
-    setCategoryName(category.name);
-    setCategoryType(category.type);
+    setCategoryName(category.nama_kategori);
+    setCategoryType(category.jenis_transaksi);
+    setModalError("");
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id, name) => {
-    if (window.confirm(`Yakin ingin menghapus kategori "${name}"?`)) {
-      setCategories((prev) => prev.filter((item) => item.id !== id));
+  const handleDelete = async (id, name) => {
+    // Pop up konfirmasi menggunakan SweetAlert2
+    const result = await Swal.fire({
+      title: "Hapus Kategori?",
+      html: `Apakah Anda yakin ingin menghapus kategori <strong>"${name}"</strong>?<br/><span style="font-size: 0.85rem; color: #6b7280; margin-top: 6px; display: inline-block;">Kategori ini tidak dapat dikembalikan setelah dihapus.</span>`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#dc2626",
+      cancelButtonColor: "#64748b",
+      confirmButtonText: "Ya, Hapus!",
+      cancelButtonText: "Batal",
+      reverseButtons: true,
+      focusCancel: true,
+      customClass: {
+        popup: "rounded-2xl shadow-xl font-sans",
+        confirmButton: "rounded-xl font-medium px-5 py-2.5",
+        cancelButton: "rounded-xl font-medium px-5 py-2.5",
+      },
+    });
+
+    if (result.isConfirmed) {
+      try {
+        await categoryService.delete(id);
+        toast.success(`Kategori "${name}" berhasil dihapus.`);
+        await fetchCategories();
+      } catch (err) {
+        toast.error(err.message || "Gagal menghapus kategori.");
+      }
     }
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
+    setModalError("");
+
     if (!categoryName.trim()) {
-      alert("Nama kategori tidak boleh kosong.");
+      const msg = "Nama kategori wajib diisi.";
+      setModalError(msg);
+      toast.error(msg);
       return;
     }
 
-    if (editingCategory) {
-      // Edit existing
-      setCategories((prev) =>
-        prev.map((cat) =>
-          cat.id === editingCategory.id
-            ? { ...cat, name: categoryName.trim(), type: categoryType }
-            : cat
-        )
-      );
-    } else {
-      // Add new
-      const newCategory = {
-        id: Date.now(),
-        name: categoryName.trim(),
-        type: categoryType,
-      };
-      setCategories((prev) => [...prev, newCategory]);
+    if (categoryName.trim().length < 2) {
+      const msg = "Nama kategori minimal 2 karakter.";
+      setModalError(msg);
+      toast.error(msg);
+      return;
     }
 
-    setIsModalOpen(false);
-    setEditingCategory(null);
-    setCategoryName("");
+    setSubmitLoading(true);
+
+    try {
+      if (editingCategory) {
+        // Update kategori
+        await categoryService.update(editingCategory.id_kategori, {
+          nama_kategori: categoryName.trim(),
+          jenis_transaksi: categoryType,
+        });
+        toast.success("Kategori berhasil diperbarui.");
+      } else {
+        // Tambah kategori baru
+        await categoryService.create({
+          nama_kategori: categoryName.trim(),
+          jenis_transaksi: categoryType,
+        });
+        toast.success("Kategori berhasil ditambahkan.");
+      }
+
+      setIsModalOpen(false);
+      setEditingCategory(null);
+      setCategoryName("");
+      await fetchCategories();
+    } catch (err) {
+      const errMsg = err.message || "Gagal menyimpan kategori.";
+      setModalError(errMsg);
+      toast.error(errMsg);
+    } finally {
+      setSubmitLoading(false);
+    }
   };
 
   return (
     <div className="flex flex-col w-full gap-6 pb-12">
+
       {/* Section Title & Top Action */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -101,7 +185,7 @@ export default function Categories() {
             Pengelolaan Kategori
           </h1>
           <p className="text-sm sm:text-base text-gray-600 mt-1">
-            Kelola data kategori transaksi pemasukan dan pengeluaran.
+            Kelola data kategori transaksi pemasukan dan pengeluaran usaha Anda.
           </p>
         </div>
 
@@ -129,7 +213,7 @@ export default function Categories() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari kategori..."
+              placeholder="Cari nama kategori..."
               className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-gray-300 rounded-xl focus:outline-none focus:border-[#285C45] focus:ring-2 focus:ring-[#285C45]/20 transition-all placeholder:text-gray-400 text-gray-800"
             />
           </div>
@@ -152,6 +236,23 @@ export default function Categories() {
             </div>
           </div>
         </div>
+
+        {/* State: Error saat fetch */}
+        {fetchError && (
+          <div className="mb-6 p-4 rounded-xl bg-error-container text-error flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              <span className="text-sm font-medium">{fetchError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={fetchCategories}
+              className="px-3 py-1 bg-white text-error font-semibold rounded-lg text-xs hover:bg-gray-100 transition"
+            >
+              Coba Lagi
+            </button>
+          </div>
+        )}
 
         {/* Table Data Section */}
         <div className="overflow-x-auto rounded-xl border border-gray-200">
@@ -176,28 +277,41 @@ export default function Categories() {
 
             {/* Table Body */}
             <tbody className="divide-y divide-gray-200 text-sm">
-              {filteredCategories.length === 0 ? (
+              {loading ? (
                 <tr>
-                  <td
-                    colSpan={4}
-                    className="py-8 text-center text-gray-500 font-medium"
-                  >
-                    Tidak ada kategori yang sesuai dengan filter.
+                  <td colSpan={4} className="py-12 text-center text-gray-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Loader2 className="w-6 h-6 animate-spin text-[#285C45]" />
+                      <span className="text-sm">Memuat data kategori...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredCategories.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="py-12 text-center text-gray-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <FolderOpen className="w-8 h-8 text-gray-400" />
+                      <span className="text-sm font-medium">
+                        {searchQuery || selectedType !== "all"
+                          ? "Tidak ada kategori yang cocok dengan filter."
+                          : "Belum ada kategori yang dibuat. Klik tombol di atas untuk menambah."}
+                      </span>
+                    </div>
                   </td>
                 </tr>
               ) : (
                 filteredCategories.map((cat, index) => {
-                  const isIncome = cat.type === "pemasukan";
+                  const isIncome = cat.jenis_transaksi === "pemasukan";
                   return (
                     <tr
-                      key={cat.id}
+                      key={cat.id_kategori}
                       className="hover:bg-gray-50/80 transition-colors"
                     >
                       <td className="py-4 px-6 text-center font-medium text-gray-700">
                         {index + 1}
                       </td>
                       <td className="py-4 px-6 font-semibold text-[#172B25]">
-                        {cat.name}
+                        {cat.nama_kategori}
                       </td>
                       <td className="py-4 px-6 text-center">
                         <span
@@ -217,7 +331,7 @@ export default function Categories() {
                             type="button"
                             onClick={() => handleOpenEdit(cat)}
                             title="Edit Kategori"
-                            aria-label={`Edit ${cat.name}`}
+                            aria-label={`Edit ${cat.nama_kategori}`}
                             className="p-2 border border-gray-300 rounded-lg text-gray-600 hover:text-[#285C45] hover:border-[#285C45] hover:bg-[#E5F1E8]/30 transition-colors cursor-pointer"
                           >
                             <Edit2 className="w-4 h-4" />
@@ -225,9 +339,11 @@ export default function Categories() {
                           {/* Delete Action Button */}
                           <button
                             type="button"
-                            onClick={() => handleDelete(cat.id, cat.name)}
+                            onClick={() =>
+                              handleDelete(cat.id_kategori, cat.nama_kategori)
+                            }
                             title="Hapus Kategori"
-                            aria-label={`Hapus ${cat.name}`}
+                            aria-label={`Hapus ${cat.nama_kategori}`}
                             className="p-2 border border-gray-300 rounded-lg text-gray-600 hover:text-red-600 hover:border-red-500 hover:bg-red-50 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -307,6 +423,16 @@ export default function Categories() {
 
             {/* Modal Form */}
             <form onSubmit={handleSave} className="p-6 flex flex-col gap-4">
+              {/* Modal Error Alert */}
+              {modalError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg text-xs font-medium bg-error-container text-error"
+                >
+                  {modalError}
+                </div>
+              )}
+
               {/* Nama Kategori */}
               <div className="flex flex-col gap-1.5">
                 <label
@@ -319,6 +445,7 @@ export default function Categories() {
                   id="inputCatName"
                   type="text"
                   required
+                  disabled={submitLoading}
                   placeholder="Contoh: Operasional, Gaji, dll"
                   value={categoryName}
                   onChange={(e) => setCategoryName(e.target.value)}
@@ -337,6 +464,7 @@ export default function Categories() {
                 <div className="relative">
                   <select
                     id="inputCatType"
+                    disabled={submitLoading}
                     value={categoryType}
                     onChange={(e) => setCategoryType(e.target.value)}
                     className="w-full appearance-none bg-white border border-gray-300 text-gray-800 text-sm font-medium rounded-xl px-4 py-2.5 pr-10 focus:outline-none focus:border-[#285C45] focus:ring-2 focus:ring-[#285C45]/20 cursor-pointer"
@@ -354,6 +482,7 @@ export default function Categories() {
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100 mt-2">
                 <button
                   type="button"
+                  disabled={submitLoading}
                   onClick={() => setIsModalOpen(false)}
                   className="px-4 py-2 text-sm font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors cursor-pointer"
                 >
@@ -361,10 +490,20 @@ export default function Categories() {
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-5 py-2 text-sm font-semibold text-white bg-[#285C45] hover:bg-[#1e4735] rounded-xl shadow-sm transition-all cursor-pointer"
+                  disabled={submitLoading}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 text-sm font-semibold text-white bg-[#285C45] hover:bg-[#1e4735] rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-75"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Simpan</span>
+                  {submitLoading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Menyimpan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Simpan</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

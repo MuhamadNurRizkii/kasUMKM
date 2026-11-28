@@ -1,40 +1,52 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
-import { ArrowRight, Eye, EyeOff, Lock, User } from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router";
+import { ArrowRight, Eye, EyeOff, Lock, User, Loader2 } from "lucide-react";
+import toast from "react-hot-toast";
 import BrandShowcase from "../components/BrandShowcase";
+import { useAuth } from "../../../contexts/AuthContext";
 
 export default function Login() {
-  const [identifier, setIdentifier] = useState("");
+  const navigate = useNavigate();
+  const { login } = useAuth();
+
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [feedback, setFeedback] = useState("");
-  const redirectTimerRef = useRef(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
-  useEffect(() => {
-    return () => {
-      if (redirectTimerRef.current) {
-        clearTimeout(redirectTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleLogin = (event) => {
+  const handleLogin = async (event) => {
     event.preventDefault();
-    if (redirectTimerRef.current) {
-      clearTimeout(redirectTimerRef.current);
-    }
+    setErrorMsg("");
+    setSuccessMsg("");
+    setLoading(true);
 
-    setFeedback(`Menghubungkan ke buku kas untuk "${identifier}"...`);
-    redirectTimerRef.current = setTimeout(() => {
-      setFeedback("Berhasil masuk! Mengarahkan ke Dashboard KasUMKM...");
-    }, 700);
+    try {
+      await login({
+        username: username.trim(),
+        password,
+      });
+
+      const msg = "Berhasil masuk! Mengarahkan ke Dashboard...";
+      setSuccessMsg(msg);
+      toast.success(msg);
+      setTimeout(() => {
+        navigate("/dashboard");
+      }, 700);
+    } catch (err) {
+      const errMsg = err.message || "Gagal masuk. Periksa kembali username dan password Anda.";
+      setErrorMsg(errMsg);
+      toast.error(errMsg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleForgotPassword = () => {
-    setFeedback(
-      "Silakan hubungi administrator Toko atau gunakan pemulihan email.",
-    );
+    toast("Silakan hubungi administrator Toko untuk reset password.", {
+      icon: "ℹ️",
+    });
   };
 
   return (
@@ -60,7 +72,7 @@ export default function Login() {
 
                 {/* Form Input Fields */}
                 <form className="flex flex-col gap-4" onSubmit={handleLogin}>
-                  {/* Email / Username Input */}
+                  {/* Username Input */}
                   <div className="flex flex-col gap-1.5">
                     <label
                       className="text-[13px] leading-[18px] text-on-surface font-medium"
@@ -74,13 +86,14 @@ export default function Login() {
                       </div>
                       <input
                         id="usernameInput"
-                        name="identifier"
+                        name="username"
                         type="text"
                         required
-                        value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
-                        placeholder="Username"
-                        className="w-full pl-11 pr-4 py-3 bg-surface-container-low rounded-lg text-[14px] leading-[20px] text-on-surface placeholder:text-outline focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
+                        disabled={loading}
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="Masukkan username"
+                        className="w-full pl-11 pr-4 py-3 bg-surface-container-low rounded-lg text-[14px] leading-[20px] text-on-surface placeholder:text-outline focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all border-0"
                       />
                     </div>
                   </div>
@@ -102,16 +115,17 @@ export default function Login() {
                         name="password"
                         type={showPassword ? "text" : "password"}
                         required
+                        disabled={loading}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Masukkan password Anda"
-                        className="w-full pl-11 pr-11 py-3 bg-surface-container-low rounded-lg text-[14px] leading-[20px] text-on-surface placeholder:text-outline focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
+                        className="w-full pl-11 pr-11 py-3 bg-surface-container-low rounded-lg text-[14px] leading-[20px] text-on-surface placeholder:text-outline focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all border-0"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label="Tampilkan atau sembunyikan password"
-                        className="absolute right-3.5 flex items-center justify-center text-outline hover:text-on-surface transition-colors p-1 rounded focus:outline-none"
+                        className="absolute right-3.5 flex items-center justify-center text-outline hover:text-on-surface transition-colors p-1 rounded focus:outline-none cursor-pointer"
                       >
                         {showPassword ? (
                           <EyeOff className="w-4 h-4" />
@@ -122,25 +136,12 @@ export default function Login() {
                     </div>
                   </div>
 
-                  {/* Options Row: Ingat saya & Lupa password? */}
-                  <div className="flex items-center justify-between pt-1">
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        id="rememberMe"
-                        name="rememberMe"
-                        type="checkbox"
-                        checked={rememberMe}
-                        onChange={(e) => setRememberMe(e.target.checked)}
-                        className="w-4 h-4 rounded text-primary-container accent-primary-container cursor-pointer"
-                      />
-                      <span className="text-[14px] leading-[20px] text-on-surface-variant hover:text-on-surface transition-colors">
-                        Ingat saya
-                      </span>
-                    </label>
+                  {/* Options Row: Lupa password */}
+                  <div className="flex items-center justify-end pt-1">
                     <button
                       type="button"
                       onClick={handleForgotPassword}
-                      className="text-[14px] leading-[20px] text-primary-container font-medium hover:underline transition-all cursor-pointer"
+                      className="text-[13px] leading-[18px] text-primary font-medium hover:underline transition-all cursor-pointer"
                     >
                       Lupa password?
                     </button>
@@ -149,12 +150,41 @@ export default function Login() {
                   {/* Tombol Masuk Utama */}
                   <button
                     type="submit"
-                    className="w-full mt-3 py-3.5 px-4 bg-primary text-on-primary font-headline text-[16px] leading-[24px] font-semibold rounded-lg hover:bg-tertiary shadow-md transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={loading}
+                    className="w-full mt-3 py-3.5 px-4 bg-primary text-on-primary font-headline text-[16px] leading-[24px] font-semibold rounded-lg hover:bg-tertiary shadow-md transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
                   >
-                    <span>Masuk</span>
-                    <ArrowRight className="w-4 h-4" />
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <span>Memproses...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Masuk</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
                   </button>
                 </form>
+
+                {/* Feedback Status Alert */}
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="mt-4 p-3 bg-error-container text-error rounded-lg text-center text-[13px] leading-[18px] font-medium"
+                  >
+                    {errorMsg}
+                  </div>
+                )}
+
+                {successMsg && (
+                  <div
+                    role="status"
+                    className="mt-4 p-3 bg-secondary-fixed text-on-secondary-fixed rounded-lg text-center text-[13px] leading-[18px] font-medium"
+                  >
+                    {successMsg}
+                  </div>
+                )}
 
                 {/* Register Prompt & Support Footer */}
                 <div className="mt-8 text-center">
@@ -162,22 +192,12 @@ export default function Login() {
                     Belum punya akun KasUMKM?{" "}
                     <Link
                       to="/register"
-                      className="font-medium text-primary-container hover:underline ml-1 cursor-pointer"
+                      className="font-medium text-primary hover:underline ml-1 cursor-pointer"
                     >
                       Daftar Usaha Baru
                     </Link>
                   </p>
                 </div>
-
-                {/* Feedback Status Toast Area */}
-                {feedback && (
-                  <div
-                    role="status"
-                    className="mt-4 p-3 bg-secondary-fixed text-on-secondary-fixed rounded-lg text-center text-[12px] leading-[16px] transition-all"
-                  >
-                    {feedback}
-                  </div>
-                )}
               </div>
             </div>
           </div>

@@ -8,26 +8,26 @@ import Categories from "../features/categories/pages/Categories";
 import Reports from "../features/reports/pages/Reports";
 import CashflowProjection from "../features/cashflows/pages/CashflowProjection";
 import MainLayout from "../components/layout/MainLayout";
+import ProtectedRoute from "../components/common/ProtectedRoute";
 
 function AppRoutes() {
   return (
     <Routes>
-      {/* Authentication */}
+      {/* Public Routes */}
       <Route path="/" element={<Login />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
 
-      {/* Main Authenticated Layout with shared Sidebar & Header */}
-      <Route element={<MainLayout />}>
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/transaksi" element={<Transactions />} />
-        <Route path="/transaksi/tambah" element={<AddTransaction />} />
-        <Route path="/kategori" element={<Categories />} />
-        <Route
-          path="/proyeksi-arus-kas"
-          element={<CashflowProjection />}
-        />
-        <Route path="/laporan-keuangan" element={<Reports />} />
+      {/* Protected Routes (Harus Login) */}
+      <Route element={<ProtectedRoute />}>
+        <Route element={<MainLayout />}>
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/transaksi" element={<Transactions />} />
+          <Route path="/transaksi/tambah" element={<AddTransaction />} />
+          <Route path="/kategori" element={<Categories />} />
+          <Route path="/proyeksi-arus-kas" element={<CashflowProjection />} />
+          <Route path="/laporan-keuangan" element={<Reports />} />
+        </Route>
       </Route>
 
       {/* 404 - Page Not Found */}

@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
+import toast from "react-hot-toast";
 import {
   ArrowRight,
   Eye,
@@ -7,56 +8,89 @@ import {
   Lock,
   User,
   AtSign,
+  Loader2,
 } from "lucide-react";
 import BrandShowcase from "../components/BrandShowcase";
+import { useAuth } from "../../../contexts/AuthContext";
 
 export default function Register() {
   const navigate = useNavigate();
-  const [name, setName] = useState("");
+  const { register } = useAuth();
+
+  const [nama, setNama] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [feedback, setFeedback] = useState("");
-  const [isError, setIsError] = useState(false);
-  const redirectTimerRef = useRef(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
-  useEffect(() => {
-    return () => {
-      if (redirectTimerRef.current) {
-        clearTimeout(redirectTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
-    if (redirectTimerRef.current) {
-      clearTimeout(redirectTimerRef.current);
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    // Validasi Frontend sesuai kontrak Backend Joi
+    if (nama.trim().length < 3) {
+      const msg = "Nama minimal 3 karakter.";
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const usernameRegex = /^[a-zA-Z0-9]+$/;
+    if (!usernameRegex.test(username.trim())) {
+      const msg = "Username hanya boleh berisi huruf dan angka tanpa spasi.";
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (username.trim().length < 3) {
+      const msg = "Username minimal 3 karakter.";
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (password.length < 8) {
+      const msg = "Password minimal harus 8 karakter (sesuai standar keamanan).";
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
     }
 
     if (password !== confirmPassword) {
-      setIsError(true);
-      setFeedback("Konfirmasi password tidak cocok dengan password.");
+      const msg = "Konfirmasi password tidak cocok.";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
 
-    if (password.length < 6) {
-      setIsError(true);
-      setFeedback("Password minimal harus 6 karakter.");
-      return;
-    }
+    setLoading(true);
 
-    setIsError(false);
-    setFeedback(`Mendaftarkan akun baru untuk "${name}"...`);
+    try {
+      await register({
+        nama: nama.trim(),
+        username: username.trim(),
+        password,
+      });
 
-    redirectTimerRef.current = setTimeout(() => {
-      setFeedback("Pendaftaran berhasil! Mengarahkan ke halaman masuk...");
+      const msg = "Pendaftaran berhasil! Mengarahkan ke halaman masuk...";
+      setSuccessMsg(msg);
+      toast.success(msg);
       setTimeout(() => {
         navigate("/login");
-      }, 900);
-    }, 700);
+      }, 1200);
+    } catch (err) {
+      const errMsg = err.message || "Gagal melakukan registrasi.";
+      setErrorMsg(errMsg);
+      toast.error(errMsg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -86,7 +120,7 @@ export default function Register() {
                   <div className="flex flex-col gap-1.5">
                     <label
                       className="text-[13px] leading-[18px] text-on-surface font-medium"
-                      htmlFor="nameInput"
+                      htmlFor="namaInput"
                     >
                       Nama Lengkap
                     </label>
@@ -95,12 +129,13 @@ export default function Register() {
                         <User className="w-4 h-4" />
                       </div>
                       <input
-                        id="nameInput"
-                        name="name"
+                        id="namaInput"
+                        name="nama"
                         type="text"
                         required
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
+                        disabled={loading}
+                        value={nama}
+                        onChange={(e) => setNama(e.target.value)}
                         placeholder="Contoh: Budi Santoso"
                         className="w-full pl-11 pr-4 py-2.5 bg-surface-container-low rounded-lg text-[14px] leading-[20px] text-on-surface placeholder:text-outline focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all border-0"
                       />
@@ -124,9 +159,10 @@ export default function Register() {
                         name="username"
                         type="text"
                         required
+                        disabled={loading}
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Masukkan username toko / kasir"
+                        placeholder="Huruf & angka saja (misal: budi123)"
                         className="w-full pl-11 pr-4 py-2.5 bg-surface-container-low rounded-lg text-[14px] leading-[20px] text-on-surface placeholder:text-outline focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all border-0"
                       />
                     </div>
@@ -149,9 +185,10 @@ export default function Register() {
                         name="password"
                         type={showPassword ? "text" : "password"}
                         required
+                        disabled={loading}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Minimal 6 karakter"
+                        placeholder="Minimal 8 karakter"
                         className="w-full pl-11 pr-11 py-2.5 bg-surface-container-low rounded-lg text-[14px] leading-[20px] text-on-surface placeholder:text-outline focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all border-0"
                       />
                       <button
@@ -186,6 +223,7 @@ export default function Register() {
                         name="confirmPassword"
                         type={showConfirmPassword ? "text" : "password"}
                         required
+                        disabled={loading}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Ulangi password Anda"
@@ -209,12 +247,41 @@ export default function Register() {
                   {/* Tombol Daftar Utama */}
                   <button
                     type="submit"
-                    className="w-full mt-2 py-3 px-4 bg-primary text-on-primary font-headline text-[16px] leading-[24px] font-semibold rounded-lg hover:bg-tertiary shadow-md transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={loading}
+                    className="w-full mt-2 py-3 px-4 bg-primary text-on-primary font-headline text-[16px] leading-[24px] font-semibold rounded-lg hover:bg-tertiary shadow-md transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
                   >
-                    <span>Daftar Akun</span>
-                    <ArrowRight className="w-4 h-4" />
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <span>Mendaftarkan...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Daftar Akun</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
                   </button>
                 </form>
+
+                {/* Feedback Error / Sukses */}
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="mt-4 p-3 rounded-lg text-center text-[13px] leading-[18px] font-medium bg-error-container text-error"
+                  >
+                    {errorMsg}
+                  </div>
+                )}
+
+                {successMsg && (
+                  <div
+                    role="status"
+                    className="mt-4 p-3 rounded-lg text-center text-[13px] leading-[18px] font-medium bg-secondary-fixed text-on-secondary-fixed"
+                  >
+                    {successMsg}
+                  </div>
+                )}
 
                 {/* Login Prompt Footer */}
                 <div className="mt-6 text-center">
@@ -222,26 +289,12 @@ export default function Register() {
                     Sudah memiliki akun KasUMKM?{" "}
                     <Link
                       to="/login"
-                      className="font-medium text-primary-container hover:underline ml-1"
+                      className="font-medium text-primary hover:underline ml-1"
                     >
                       Masuk Sekarang
                     </Link>
                   </p>
                 </div>
-
-                {/* Feedback Status Toast Area */}
-                {feedback && (
-                  <div
-                    role="status"
-                    className={`mt-4 p-3 rounded-lg text-center text-[12px] leading-[16px] transition-all ${
-                      isError
-                        ? "bg-error-container text-error font-medium"
-                        : "bg-secondary-fixed text-on-secondary-fixed"
-                    }`}
-                  >
-                    {feedback}
-                  </div>
-                )}
               </div>
             </div>
           </div>
