@@ -41,10 +41,11 @@ export default function Transactions() {
   const [loading, setLoading] = useState(true);
   const [totalData, setTotalData] = useState(0);
   const [page, setPage] = useState(1);
-  const limit = 10;
+  const limit = 6;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState("all");
+  const [selectedMonth, setSelectedMonth] = useState("");
 
   // Edit modal state
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -68,15 +69,22 @@ export default function Transactions() {
         limit,
         ...(searchQuery ? { q: searchQuery } : {}),
         ...(selectedType !== "all" ? { jenis: selectedType } : {}),
+        ...(selectedMonth ? { bulan: selectedMonth } : {}),
       };
       const res = await transactionService.getAll(params);
-      // Support { data: [...], total: N } or just array
+      // Support { data: [...], pagination: { totalData: N } }, { data: [...], total: N } or just array
       if (Array.isArray(res)) {
         setTransactions(res);
         setTotalData(res.length);
       } else {
         setTransactions(res?.data || []);
-        setTotalData(res?.total ?? res?.data?.length ?? 0);
+        const total =
+          res?.pagination?.totalData ??
+          res?.totalData ??
+          res?.total ??
+          res?.data?.length ??
+          0;
+        setTotalData(total);
       }
     } catch (err) {
       const msg = err?.message || "Gagal memuat transaksi.";
@@ -89,7 +97,7 @@ export default function Transactions() {
   useEffect(() => {
     fetchTransactions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, searchQuery, selectedType]);
+  }, [page, searchQuery, selectedType, selectedMonth]);
 
   // ── Fetch categories for edit modal ──
   useEffect(() => {
@@ -115,6 +123,7 @@ export default function Transactions() {
   const handleResetFilter = () => {
     setSearchQuery("");
     setSelectedType("all");
+    setSelectedMonth("");
     setPage(1);
   };
 
@@ -328,16 +337,35 @@ export default function Transactions() {
                 <ChevronDown className="w-4 h-4" />
               </div>
             </div>
-            <button
-              type="button"
-              className="w-full sm:w-auto flex items-center justify-between gap-2.5 px-3.5 py-2.5 bg-surface-container-low hover:bg-surface-container rounded-lg text-[14px] leading-[20px] text-on-surface transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-on-surface-variant" />
-                <span className="font-medium">Semua Periode</span>
+            {/* Month Filter */}
+            <div className="relative min-w-[170px] w-full sm:w-auto">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-on-surface-variant">
+                <Calendar className="w-4 h-4" />
               </div>
-              <ChevronDown className="w-4 h-4 text-on-surface-variant" />
-            </button>
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => {
+                  setSelectedMonth(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full pl-9 pr-8 py-2.5 bg-surface-container-low rounded-lg text-[13px] leading-[20px] text-on-surface focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/20 transition-all cursor-pointer font-medium border-0"
+                title="Filter berdasarkan bulan"
+              />
+              {selectedMonth && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMonth("");
+                    setPage(1);
+                  }}
+                  title="Hapus filter bulan"
+                  className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-on-surface-variant hover:text-error transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             <button
               type="button"
               title="Reset filter"
