@@ -9,9 +9,6 @@ import {
   ArrowUp,
   Tag,
   ChevronDown,
-  Banknote,
-  Building,
-  QrCode,
   X,
   CheckCircle2,
   Eye,
@@ -19,7 +16,6 @@ import {
   HelpCircle,
   Loader2,
 } from "lucide-react";
-import heroImg from "../../../assets/hero.png";
 import { categoryService } from "../../../services/categoryService";
 import { transactionService } from "../../../services/transactionService";
 
@@ -30,7 +26,6 @@ export default function AddTransaction() {
   const [txType, setTxType] = useState("income");
   const [txCategoryId, setTxCategoryId] = useState("");
   const [txAmount, setTxAmount] = useState("");
-  const [paymentChannel, setPaymentChannel] = useState("Tunai");
   const [txDesc, setTxDesc] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -323,26 +318,6 @@ export default function AddTransaction() {
                 </div>
               </div>
 
-              {/* Metode Pembayaran (UI only) */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {["Tunai", "Transfer", "QRIS"].map((ch) => (
-                  <label key={ch} onClick={() => setPaymentChannel(ch)}
-                    className={`flex items-center gap-2 p-3 rounded-lg cursor-pointer transition-colors ${
-                      paymentChannel === ch ? "bg-secondary-container/50 ring-1 ring-primary/20" : "bg-surface-container-low hover:bg-surface-container"
-                    }`}>
-                    <input type="radio" name="paymentChannel" value={ch} checked={paymentChannel === ch} onChange={() => setPaymentChannel(ch)} className="accent-primary" />
-                    <div className="flex items-center gap-1.5">
-                      {ch === "Tunai" && <Banknote className="w-4 h-4 text-primary" />}
-                      {ch === "Transfer" && <Building className="w-4 h-4 text-primary" />}
-                      {ch === "QRIS" && <QrCode className="w-4 h-4 text-primary" />}
-                      <span className="text-[14px] leading-[20px] text-on-surface font-medium">
-                        {ch === "Transfer" ? "Transfer Bank" : ch === "QRIS" ? "QRIS / E-Wallet" : "Kas Tunai"}
-                      </span>
-                    </div>
-                  </label>
-                ))}
-              </div>
-
               {/* 5. Keterangan */}
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
@@ -410,10 +385,6 @@ export default function AddTransaction() {
                   <span className="text-on-surface font-medium">{formatDateDisplay(txDate)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-on-surface-variant">Metode:</span>
-                  <span className="text-on-surface font-medium">{paymentChannel}</span>
-                </div>
-                <div className="flex justify-between">
                   <span className="text-on-surface-variant">Keterangan:</span>
                   <span className="text-on-surface italic max-w-[140px] truncate text-right">{txDesc || "-"}</span>
                 </div>
@@ -437,13 +408,6 @@ export default function AddTransaction() {
                 <span><strong>Simpan Bukti Fisik / Digital</strong>: Berikan nomor nota atau simpan struk untuk setiap pengeluaran usaha.</span>
               </li>
             </ul>
-            <div className="relative w-full h-32 rounded-lg overflow-hidden mt-1">
-              <img className="w-full h-full object-cover" alt="Pengusaha UMKM pembukuan" src={heroImg} />
-              <div className="absolute inset-0 bg-primary/30 mix-blend-multiply" />
-              <div className="absolute bottom-2 left-3 right-3 text-on-tertiary text-[11px] leading-[14px] font-semibold leading-tight drop-shadow">
-                &ldquo;UMKM tertib pembukuan, usaha cepat berkembang!&rdquo;
-              </div>
-            </div>
           </div>
 
           {/* Help */}
